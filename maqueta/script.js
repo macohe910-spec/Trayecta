@@ -93,6 +93,16 @@ let MATRICULAS = [
       C3: { valor: null, estado: 'BORRADOR' },
       HAB: { valor: null, estado: 'BORRADOR' }
     }
+  },
+  {
+    id: 4, estudiante: 'Laura Gómez', asignatura: 'Álgebra Lineal', grupo: 'G03',
+    docente: 'Dr. Andrés López', estado: 'ACTIVA',
+    notas: {
+      C1: { valor: 2.2, estado: 'PUBLICADA' },
+      C2: { valor: 2.5, estado: 'PUBLICADA' },
+      C3: { valor: 2.7, estado: 'PUBLICADA' },
+      HAB: { valor: null, estado: 'BORRADOR' }
+    }
   }
 ];
 let SOLICITUDES = [
@@ -105,6 +115,7 @@ let PERIODO_ACTUAL = {
   pesos: { C1: 0.3, C2: 0.3, C3: 0.4 },
   umbral: 3,
   rangoHabilitacion: { minimo: 2, maximo: 2.99 },
+  ventanaHabilitacion: { inicio: '', fin: '' },
   politicaHabilitacion: 'REEMPLAZA',
   estado: 'ABIERTO'
 };
@@ -132,6 +143,8 @@ function badgeSolicitud(estado) {
   const estilos = {
     PENDIENTE: ['bs-pending', '⏳ Pendiente'],
     APROBADA: ['bs-accepted', '✅ Aprobada'],
+    PRESENTADA: ['bs-accepted', '📝 Presentada'],
+    CALIFICADA: ['bs-done', '✅ Calificada'],
     RECHAZADA: ['bs-rejected', '❌ Rechazada']
   };
   const [clase, texto] = estilos[estado] || ['', estado || '—'];
@@ -174,10 +187,11 @@ function calcularDefinitiva(notas) {
     return notas.HAB.valor;
   }
 
-  return Object.keys(PERIODO_ACTUAL.pesos).reduce((total, corte) => {
+  const definitiva = Object.keys(PERIODO_ACTUAL.pesos).reduce((total, corte) => {
     if (!notaVisible(notas[corte])) return total;
     return total + notas[corte].valor * PERIODO_ACTUAL.pesos[corte];
   }, 0);
+  return Math.round(definitiva * 100) / 100;
 }
 
 function calcularPromedioParcialDocente(notas) {
@@ -606,8 +620,11 @@ const VIEWS = {
                 const semaforo = getSemaforoEstudiante(m);
                 let accionHtml = '<span class="badge-status bs-pending">⏳ En curso</span>';
 
-                if (semaforo.mensaje === 'Habilitación pendiente') {
-                  accionHtml = `<button class="btn btn-primary btn-sm" onclick="solicitarHabilitacion(${m.id})">Solicitar Habilitación</button>`;
+                if (semaforo.mensaje === 'Habilitación pendiente' && definitiva < PERIODO_ACTUAL.umbral) {
+                  const solicitud = solicitudHabilitacion(m.id);
+                  accionHtml = solicitud ? badgeSolicitud(solicitud.estado) : ventanaHabilitacionActiva()
+                    ? `<button class="btn btn-primary btn-sm" onclick="solicitarHabilitacion(${m.id})">Solicitar Habilitación</button>`
+                    : 'Ventana de habilitaciones cerrada';
                 } else if (cortesCompletos && definitiva >= PERIODO_ACTUAL.umbral) {
                   accionHtml = '<span class="badge-status bs-accepted">✅ Aprobada</span>';
                 } else if (cortesCompletos) {
@@ -621,11 +638,11 @@ const VIEWS = {
                   <tr>
                     <td><strong>${m.asignatura}</strong></td>
                     <td>${m.grupo}</td>
-                    <td>${m.notas.C1.valor === null ? '—' : m.notas.C1.valor.toFixed(1)} ${badgeNota(m.notas.C1.estado)}</td>
-                    <td>${m.notas.C2.valor === null ? '—' : m.notas.C2.valor.toFixed(1)} ${badgeNota(m.notas.C2.estado)}</td>
-                    <td>${m.notas.C3.valor === null ? '—' : m.notas.C3.valor.toFixed(1)} ${badgeNota(m.notas.C3.estado)}</td>
-                    <td>${m.notas.HAB.valor === null ? '—' : m.notas.HAB.valor.toFixed(1)} ${badgeNota(m.notas.HAB.estado)}</td>
-                    <td><strong>${definitiva ? definitiva.toFixed(2) : '—'}</strong></td>
+                    ${['C1', 'C2', 'C3', 'HAB'].map(corte => {
+                      const nota = m.notas[corte];
+                      return `<td>${notaVisible(nota) ? `${nota.valor.toFixed(2)} ${badgeNota(nota.estado)}` : '—'}</td>`;
+                    }).join('')}
+                    <td><strong>${cortesCompletos ? definitiva.toFixed(2) : '—'}</strong></td>
                     <td>${accionHtml}</td>
                   </tr>`;
               }).join('')}
@@ -693,7 +710,7 @@ const VIEWS = {
                       <td>${s.grupo}</td>
                       <td>${fmtDate(s.fechaCreacion)}</td>
                       <td>${badgeSolicitud(s.estado)}</td>
-                      <td>${detalle}</td>
+                      <td>${escapeHtml(detalle)}</td>
                     </tr>`;
                 }).join('')}
               </tbody>
@@ -913,7 +930,7 @@ const VIEWS = {
 
   // ─── DOCENTE: GESTIONAR NOTAS ──────────────
   'tc-grades': () => {
-    const misMatriculas = MATRICULAS.filter(m => m.docente === USERS.teacher.name);
+    const misMatriculas = MATRICULAS.filter(m => m.docente === USERS.teacher.name && m.estado === 'ACTIVA');
     return `
       <div class="card">
         <div class="card-header">
@@ -928,6 +945,7 @@ const VIEWS = {
             <tbody>
               ${misMatriculas.map(m => {
                 const semaforo = getSemaforoEstudiante(m);
+                const habilitacion = solicitudHabilitacion(m.id);
                 const claseSemaforo = {
                   rojo: 'bs-rejected',
                   amarillo: 'bs-pending',
@@ -951,6 +969,10 @@ const VIEWS = {
                       <button class="btn btn-success btn-sm" onclick="publicarCorte('${m.grupo}', 'C1')" ${PERIODO_ACTUAL.estado !== 'ABIERTO' ? 'disabled' : ''}>Publicar C1</button>
                       <button class="btn btn-success btn-sm" onclick="publicarCorte('${m.grupo}', 'C2')" ${PERIODO_ACTUAL.estado !== 'ABIERTO' ? 'disabled' : ''}>Publicar C2</button>
                       <button class="btn btn-success btn-sm" onclick="publicarCorte('${m.grupo}', 'C3')" ${PERIODO_ACTUAL.estado !== 'ABIERTO' ? 'disabled' : ''}>Publicar C3</button>
+                      ${habilitacion && ['APROBADA', 'PRESENTADA'].includes(habilitacion.estado)
+                        ? `<button class="btn btn-primary btn-sm" onclick="abrirRegistroHabilitacion(${m.id})">
+                          ${habilitacion.estado === 'APROBADA' ? 'Registrar presentación' : 'Calificar habilitación'}
+                        </button>` : ''}
                     </td>
                   </tr>`;
               }).join('')}
@@ -992,7 +1014,7 @@ const VIEWS = {
                       ${s.estado === 'PENDIENTE'
                         ? `<button class="btn btn-success btn-sm" onclick="resolverSolicitud(${s.id}, 'APROBADA')">Aprobar</button>
                            <button class="btn btn-danger btn-sm" onclick="resolverSolicitud(${s.id}, 'RECHAZADA')">Rechazar</button>`
-                        : (s.motivoRechazo || s.fechaHoraProgramada || 'Resuelta')}
+                        : escapeHtml(s.motivoRechazo || s.fechaHoraProgramada || 'Resuelta')}
                     </td>
                   </tr>`).join('')}
               </tbody>
@@ -1094,6 +1116,14 @@ const VIEWS = {
             <label>Habilitación hasta (0–5)</label>
             <input id="period-hab-max" type="number" min="0" max="5" step="0.1" value="${PERIODO_ACTUAL.rangoHabilitacion.maximo}">
           </div>
+        </div>
+        <div class="form-group">
+          <label for="period-hab-start">Inicio de solicitudes de habilitación</label>
+          <input id="period-hab-start" type="date" value="${PERIODO_ACTUAL.ventanaHabilitacion.inicio}">
+        </div>
+        <div class="form-group">
+          <label for="period-hab-end">Fin de solicitudes de habilitación</label>
+          <input id="period-hab-end" type="date" value="${PERIODO_ACTUAL.ventanaHabilitacion.fin}">
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="guardarConfiguracionPeriodo()">Guardar configuración</button>
@@ -1654,9 +1684,24 @@ function actualizarNota(matricula, corte, nota, usuario, justificacion = '') {
   registrarAuditoria(usuario, 'NOTA', `${matricula.id}-${corte}`, anterior, nota, justificacion);
 }
 
+function solicitudHabilitacion(matriculaId) {
+  return SOLICITUDES.find(s => s.tipo === 'HABILITACION' && s.matriculaId === matriculaId);
+}
+
+function fechaLocal(fecha = new Date()) {
+  return [fecha.getFullYear(), fecha.getMonth() + 1, fecha.getDate()]
+    .map(parte => String(parte).padStart(2, '0')).join('-');
+}
+
+function ventanaHabilitacionActiva() {
+  const { inicio, fin } = PERIODO_ACTUAL.ventanaHabilitacion;
+  const hoy = fechaLocal();
+  return Boolean(inicio && fin && inicio <= hoy && hoy <= fin);
+}
+
 function solicitarHabilitacion(matriculaId) {
   const matricula = MATRICULAS.find(m => m.id === matriculaId);
-  if (!matricula) {
+  if (!matricula || currentRole !== 'student' || matricula.estudiante !== USERS.student.name) {
     showToast('⚠️ Matrícula no encontrada');
     return;
   }
@@ -1664,11 +1709,15 @@ function solicitarHabilitacion(matriculaId) {
     showToast('⚠️ Solo se puede solicitar habilitación para una matrícula activa');
     return;
   }
-  if (PERIODO_ACTUAL.estado !== 'ABIERTO') {
-    showToast('⚠️ El periodo académico está cerrado');
+  if (!ventanaHabilitacionActiva()) {
+    showToast('⚠️ La ventana de habilitaciones está cerrada');
     return;
   }
 
+  if (!Object.keys(PERIODO_ACTUAL.pesos).every(corte => notaVisible(matricula.notas[corte]))) {
+    showToast('⚠️ Debes tener publicados los tres cortes');
+    return;
+  }
   const definitiva = calcularDefinitiva(matricula.notas);
   const dentroDelRango = definitiva >= PERIODO_ACTUAL.rangoHabilitacion.minimo
     && definitiva <= PERIODO_ACTUAL.rangoHabilitacion.maximo;
@@ -1681,8 +1730,8 @@ function solicitarHabilitacion(matriculaId) {
     showToast('⚠️ La asignatura ya está aprobada');
     return;
   }
-  if (existeSolicitudPendiente('HABILITACION', matricula.estudiante, matricula.asignatura, matricula.grupo)) {
-    showToast('⚠️ Ya existe una solicitud de habilitación pendiente');
+  if (solicitudHabilitacion(matriculaId) || notaVisible(matricula.notas.HAB)) {
+    showToast('⚠️ Solo se admite una habilitación por matrícula');
     return;
   }
 
@@ -1700,6 +1749,66 @@ function solicitarHabilitacion(matriculaId) {
   });
   showToast('✅ Solicitud de habilitación enviada');
   navigate('st-requests-status');
+}
+
+function obtenerHabilitacionDocente(matriculaId) {
+  const matricula = obtenerMatricula(matriculaId);
+  if (currentRole !== 'teacher' || matricula?.estado !== 'ACTIVA'
+    || matricula.docente !== USERS.teacher.name) return null;
+  const solicitud = solicitudHabilitacion(matriculaId);
+  if (!solicitud || !['APROBADA', 'PRESENTADA'].includes(solicitud.estado)) return null;
+  return { matricula, solicitud };
+}
+
+function abrirRegistroHabilitacion(matriculaId) {
+  const habilitacion = obtenerHabilitacionDocente(matriculaId);
+  if (!habilitacion) return;
+  const { matricula, solicitud } = habilitacion;
+  const calificar = solicitud.estado === 'PRESENTADA';
+  const titulo = calificar ? 'Calificar habilitación' : 'Registrar presentación';
+  openModal(`
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3>${titulo}</h3>
+    <p>${escapeHtml(matricula.estudiante)} · ${escapeHtml(matricula.asignatura)}</p>
+    <p>Fecha programada ${escapeHtml(solicitud.fechaHoraProgramada.replace('T', ' '))}</p>
+    ${calificar ? `<div class="form-group">
+      <label for="nota-habilitacion">Nota de habilitación</label>
+      <input id="nota-habilitacion" type="number" min="0" max="5" step="0.01" required>
+    </div>` : ''}
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-primary" onclick="guardarRegistroHabilitacion(${matriculaId})">Confirmar</button>
+    </div>`);
+}
+
+function guardarRegistroHabilitacion(matriculaId) {
+  const habilitacion = obtenerHabilitacionDocente(matriculaId);
+  if (!habilitacion) return;
+  const { matricula, solicitud } = habilitacion;
+  const fechaProgramada = new Date(solicitud.fechaHoraProgramada);
+  if (!Number.isFinite(fechaProgramada.getTime()) || fechaProgramada > new Date()) {
+    showToast('⚠️ Aún no llega la fecha programada de la prueba');
+    return;
+  }
+  const anterior = solicitud.estado;
+  if (anterior === 'PRESENTADA') {
+    const entrada = document.getElementById('nota-habilitacion');
+    const valor = entrada?.value.trim() ? Number(entrada.value) : NaN;
+    if (!Number.isFinite(valor) || valor < 0 || valor > 5) {
+      showToast('⚠️ Introduce una nota entre 0 y 5');
+      return;
+    }
+    const estado = PERIODO_ACTUAL.estado === 'CERRADO' ? 'CERRADA' : 'PUBLICADA';
+    actualizarNota(matricula, 'HAB', { valor, estado }, USERS.teacher.name, 'Calificación de habilitación');
+    solicitud.estado = 'CALIFICADA';
+  } else {
+    solicitud.estado = 'PRESENTADA';
+  }
+  registrarAuditoria(USERS.teacher.name, 'SOLICITUD', solicitud.id, { estado: anterior },
+    { estado: solicitud.estado }, 'Seguimiento de habilitación');
+  closeModal();
+  showToast(`✅ Habilitación ${solicitud.estado.toLowerCase()}`);
+  navigate('tc-grades');
 }
 
 function reabrirNotaCerrada(matriculaId, corte) {
@@ -1971,6 +2080,9 @@ function aplicarResolucionSolicitud(solicitud, decision, fechaHoraProgramada) {
 }
 
 function hayCruceHorarioHabilitacion(grupo, fechaHoraProgramada, solicitudId) {
+  const solicitud = SOLICITUDES.find(item => item.id === solicitudId);
+  const gruposEstudiante = new Set(MATRICULAS.filter(matricula => matricula.estado === 'ACTIVA'
+    && matricula.estudiante === solicitud?.estudiante).map(matricula => matricula.grupo));
   const inicio = new Date(fechaHoraProgramada);
   const fin = new Date(inicio.getTime() + 60 * 60 * 1000);
   const fecha = fechaHoraProgramada.slice(0, 10);
@@ -1979,13 +2091,9 @@ function hayCruceHorarioHabilitacion(grupo, fechaHoraProgramada, solicitudId) {
     .toLocaleDateString('es-CO', { weekday: 'long' }).toLowerCase();
   const minutosInicio = inicio.getHours() * 60 + inicio.getMinutes();
   const minutosFin = minutosInicio + 60;
-  const aMinutos = hora => {
-    const [horas, minutos] = hora.split(':').map(Number);
-    return horas * 60 + minutos;
-  };
   const comparteDia = horario => horario.dia.toLowerCase() === diaSemana;
-  const seCruzaConClase = GRUPOS_DISPONIBLES.some(otroGrupo => otroGrupo.activo
-    && otroGrupo.docente === grupo.docente
+  const seCruzaConClase = GRUPOS_DISPONIBLES.some(otroGrupo =>
+    (gruposEstudiante.has(otroGrupo.id) || (otroGrupo.activo && otroGrupo.docente === grupo.docente))
     && comparteDia(otroGrupo)
     && minutosInicio < aMinutos(otroGrupo.horaFin)
     && minutosFin > aMinutos(otroGrupo.horaInicio));
@@ -1993,12 +2101,12 @@ function hayCruceHorarioHabilitacion(grupo, fechaHoraProgramada, solicitudId) {
 
   return SOLICITUDES.some(otraSolicitud => otraSolicitud.id !== solicitudId
     && otraSolicitud.tipo === 'HABILITACION'
-    && otraSolicitud.estado === 'APROBADA'
+    && ['APROBADA', 'PRESENTADA', 'CALIFICADA'].includes(otraSolicitud.estado)
     && otraSolicitud.fechaHoraProgramada
     && otraSolicitud.fechaHoraProgramada.slice(0, 10) === fecha
     && (() => {
       const otroGrupo = GRUPOS_DISPONIBLES.find(item => item.id === otraSolicitud.grupo);
-      if (!otroGrupo || (otroGrupo.id !== grupo.id && otroGrupo.docente !== grupo.docente)) return false;
+      if (otraSolicitud.estudiante !== solicitud?.estudiante && otroGrupo?.docente !== grupo.docente) return false;
       const otroInicio = new Date(otraSolicitud.fechaHoraProgramada);
       const otroFin = new Date(otroInicio.getTime() + 60 * 60 * 1000);
       return inicio < otroFin && fin > otroInicio;
@@ -2273,6 +2381,8 @@ function guardarGrupo(grupoId) {
     showToast('⚠️ El docente ya tiene un grupo en ese horario');
     return;
   }
+  MATRICULAS.filter(matricula => matricula.grupo === grupo.id && matricula.estado === 'ACTIVA')
+    .forEach(matricula => { matricula.docente = docente; });
   registrarAuditoria(
     USERS.admin.name, 'OFERTA_ACADEMICA', grupo.id,
     grupoId ? anterior : null, { ...grupo },
@@ -2315,6 +2425,12 @@ function guardarConfiguracionPeriodo() {
   const umbral = Number(document.getElementById('period-threshold').value);
   const minimo = Number(document.getElementById('period-hab-min').value);
   const maximo = Number(document.getElementById('period-hab-max').value);
+  const inicio = document.getElementById('period-hab-start').value;
+  const fin = document.getElementById('period-hab-end').value;
+  if (Boolean(inicio) !== Boolean(fin) || inicio > fin) {
+    showToast('⚠️ Indica ambas fechas de habilitación en orden o deja ambas vacías');
+    return;
+  }
   const sumaPesos = Object.values(pesos).reduce((total, peso) => total + peso, 0);
   if (!nombre || Object.values(pesos).some(peso => !Number.isFinite(peso) || peso <= 0 || peso > 100)
     || Math.abs(sumaPesos - 100) > 0.01 || !Number.isFinite(umbral) || umbral < 0 || umbral > 5
@@ -2327,6 +2443,7 @@ function guardarConfiguracionPeriodo() {
   PERIODO_ACTUAL.pesos = Object.fromEntries(Object.entries(pesos).map(([corte, peso]) => [corte, peso / 100]));
   PERIODO_ACTUAL.umbral = umbral;
   PERIODO_ACTUAL.rangoHabilitacion = { minimo, maximo };
+  PERIODO_ACTUAL.ventanaHabilitacion = { inicio, fin };
   registrarAuditoria(USERS.admin.name, 'PERIODO', nombre, anterior, PERIODO_ACTUAL, 'Actualización de parámetros académicos');
   showToast('✅ Configuración del periodo guardada');
   navigate('ad-period');
