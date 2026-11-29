@@ -572,7 +572,7 @@ const VIEWS = {
 
   // ─── ESTUDIANTE: HISTORIAL ──────────────────
   'st-history': () => {
-    const his = TUTORIAS.filter(t => t.student === 'Laura Gómez' && t.status === 'done');
+    const his = TUTORIAS.filter(t => t.student === USERS.student.name && t.status === 'done');
     return `
       <div class="card">
         <div class="card-header">
@@ -581,7 +581,7 @@ const VIEWS = {
         <div class="card-body">
           ${his.length
             ? `<table>
-                <thead><tr><th>Materia</th><th>Docente</th><th>Fecha</th><th>Hora</th><th>Modalidad</th><th>Estado</th></tr></thead>
+                <thead><tr><th>Materia</th><th>Docente</th><th>Fecha</th><th>Hora</th><th>Modalidad</th><th>Estado</th><th>Observaciones</th></tr></thead>
                 <tbody>
                   ${his.map(t => `
                     <tr>
@@ -591,6 +591,7 @@ const VIEWS = {
                       <td>${t.hour}</td>
                       <td>${t.mode}</td>
                       <td>${badge(t.status)}</td>
+                      <td>${escapeHtml(t.observaciones || '—')}</td>
                     </tr>`).join('')}
                 </tbody>
               </table>`
@@ -1182,13 +1183,13 @@ const VIEWS = {
                   <td>${registro.idEntidad}</td>
                   <td>${formatearAuditoria(registro.valorAnterior)}</td>
                   <td>${formatearAuditoria(registro.valorNuevo)}</td>
-                  <td>${registro.justificacion || '—'}</td>
+                  <td>${escapeHtml(registro.justificacion || '—')}</td>
                 </tr>`).join('') : `
                 <tr><td colspan="8"><div class="empty-state"><div class="icon">📭</div><p>No hay registros con estos filtros.</p></div></td></tr>`}
             </tbody>
           </table>
           <p style="margin-top:16px;color:var(--muted);font-size:12px">
-            🔒 Historial inmutable: los registros de auditoría no pueden editarse ni eliminarse.
+            Historial de cambios de esta sesión. Se reinicia al recargar el prototipo.
           </p>
         </div>
       </div>
@@ -1269,13 +1270,13 @@ const VIEWS = {
             ${USERS_LIST.map((u, i) => `
               <tr>
                 <td>${i + 1}</td>
-                <td><strong>${u.name}</strong></td>
+                <td><strong>${escapeHtml(u.name)}</strong></td>
                 <td><span class="badge-status ${u.role === 'Docente' ? 'bs-accepted' : 'bs-done'}">${u.role}</span></td>
-                <td>${u.program}</td>
+                <td>${escapeHtml(u.program)}</td>
                 <td><span class="badge-status ${u.status === 'active' ? 'bs-accepted' : 'bs-rejected'}">${u.status === 'active' ? '✅ Activo' : '❌ Inactivo'}</span></td>
                 <td style="display:flex;gap:6px;padding:14px 20px">
                   <button class="btn btn-ghost btn-sm" onclick="showUserInfo(${u.id})">👁 Ver</button>
-                  <button class="btn btn-danger btn-sm" onclick="showToast('Usuario actualizado')">✏️ Editar</button>
+                  <button class="btn btn-ghost btn-sm" onclick="openAddUser(${u.id})">✏️ Editar</button>
                 </td>
               </tr>`).join('')}
           </tbody>
@@ -2493,11 +2494,12 @@ function showUserInfo(id) {
   // fix: usar u en lugar de t
   openModal(`
     <button class="modal-close" onclick="closeModal()">✕</button>
-    <h3>👤 ${u.name}</h3>
+    <h3>👤 ${escapeHtml(u.name)}</h3>
     <p>Información del usuario registrado en el sistema</p>
     <div style="background:var(--light);border-radius:10px;padding:16px;font-size:14px;line-height:2.2">
       <div>🎓 <strong>Rol:</strong> ${u.role}</div>
-      <div>📘 <strong>Programa:</strong> ${u.program}</div>
+      <div>📧 <strong>Correo:</strong> ${escapeHtml(u.email || '—')}</div>
+      <div>📘 <strong>Programa:</strong> ${escapeHtml(u.program)}</div>
       <div>📋 <strong>Estado:</strong> ${u.status === 'active' ? '✅ Activo' : '❌ Inactivo'}</div>
     </div>
     <div class="modal-actions">
@@ -2505,31 +2507,79 @@ function showUserInfo(id) {
     </div>`);
 }
 
-function openAddUser() {
+function openAddUser(id = null) {
+  if (currentRole !== 'admin') return;
+  const usuario = USERS_LIST.find(item => item.id === id);
+  if (id !== null && !usuario) return;
   openModal(`
     <button class="modal-close" onclick="closeModal()">✕</button>
-    <h3>➕ Agregar Usuario</h3>
-    <p>Registrar nuevo usuario en el sistema SGTA</p>
-    <div class="form-group">
-      <label>Nombre completo</label>
-      <input type="text" placeholder="Ej: María García López">
-    </div>
-    <div class="form-group">
-      <label>Correo institucional</label>
-      <input type="email" placeholder="correo@utp.edu.co">
-    </div>
-    <div class="form-group">
-      <label>Rol</label>
-      <select><option>Estudiante</option><option>Docente</option></select>
-    </div>
-    <div class="form-group">
-      <label>Programa académico</label>
-      <input type="text" placeholder="Ej: Ingeniería de Sistemas">
-    </div>
-    <div class="modal-actions">
-      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
-      <button class="btn btn-primary" onclick="closeModal(); showToast('✅ Usuario registrado exitosamente')">Registrar</button>
-    </div>`);
+    <h3>${usuario ? 'Editar usuario' : 'Agregar usuario'}</h3>
+    <form id="user-form">
+      <div class="form-group">
+        <label for="user-name">Nombre completo</label>
+        <input id="user-name" name="nombre" type="text" required value="${escapeHtml(usuario?.name || '')}">
+      </div>
+      <div class="form-group">
+        <label for="user-email">Correo institucional</label>
+        <input id="user-email" name="correo" type="email" required value="${escapeHtml(usuario?.email || '')}">
+      </div>
+      <div class="form-group">
+        <label for="user-role">Rol</label>
+        <select id="user-role" name="rol">
+          ${['Estudiante', 'Docente', 'Administrador'].map(rol =>
+            `<option ${usuario?.role === rol ? 'selected' : ''}>${rol}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="user-program">Programa académico</label>
+        <input id="user-program" name="programa" type="text" required value="${escapeHtml(usuario?.program || '')}">
+      </div>
+      <div class="form-group">
+        <label for="user-status">Estado</label>
+        <select id="user-status" name="estado">
+          <option value="active">Activo</option>
+          <option value="inactive" ${usuario?.status === 'inactive' ? 'selected' : ''}>Inactivo</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+        <button class="btn btn-primary" type="submit">Guardar</button>
+      </div>
+    </form>`);
+  const form = document.getElementById('user-form');
+  form.addEventListener('submit', evento => {
+    evento.preventDefault();
+    guardarUsuario(id, new FormData(form));
+  });
+}
+
+function guardarUsuario(id, datos) {
+  if (currentRole !== 'admin') return;
+  const indice = USERS_LIST.findIndex(item => item.id === id);
+  if (id !== null && indice === -1) return;
+  const name = datos.get('nombre').trim();
+  const email = datos.get('correo').trim().toLowerCase();
+  const program = datos.get('programa').trim();
+  const role = datos.get('rol');
+  const status = datos.get('estado');
+  if (!name || !email || !program || !['Estudiante', 'Docente', 'Administrador'].includes(role)
+    || !['active', 'inactive'].includes(status)) {
+    showToast('⚠️ Revisa los datos del usuario');
+    return;
+  }
+  if (USERS_LIST.some(item => item.id !== id && item.email === email)) {
+    showToast('⚠️ Ese correo ya está registrado');
+    return;
+  }
+  const anterior = USERS_LIST[indice] || null;
+  const usuario = { id: id ?? Math.max(0, ...USERS_LIST.map(item => item.id)) + 1,
+    name, email, program, role, status };
+  if (anterior) USERS_LIST[indice] = usuario;
+  else USERS_LIST.push(usuario);
+  registrarAuditoria(USERS.admin.name, 'USUARIO', usuario.id, anterior, usuario, '');
+  closeModal();
+  showToast('✅ Usuario guardado');
+  navigate('ad-users');
 }
 
 // ══════════════════════════════════════════════
