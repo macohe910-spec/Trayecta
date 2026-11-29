@@ -1591,35 +1591,26 @@ function guardarBorradorNota(matriculaId) {
     showToast('⚠️ El periodo académico está cerrado');
     return;
   }
-  const matricula = MATRICULAS.find(m => m.id === matriculaId);
+  const matricula = MATRICULAS.find(m => m.id === matriculaId && m.estado === 'ACTIVA'
+    && m.docente === USERS.teacher.name);
   if (!matricula) {
     showToast('⚠️ Matrícula no encontrada');
     return;
   }
 
+  const cambios = [];
   for (const corte of Object.keys(PERIODO_ACTUAL.pesos)) {
+    if (matricula.notas[corte].estado !== 'BORRADOR') continue;
     const input = document.getElementById(`nota-${matriculaId}-${corte}`);
     const valor = input.value === '' ? null : Number(input.value);
     if (valor !== null && (Number.isNaN(valor) || valor < 0 || valor > 5)) {
       showToast(`⚠️ La nota ${corte} debe estar entre 0 y 5`);
       return;
     }
-    if (matricula.notas[corte].estado !== 'CERRADA') {
-      const notaAnterior = { ...matricula.notas[corte] };
-      const notaNueva = { valor, estado: 'BORRADOR' };
-      matricula.notas[corte] = { valor, estado: 'BORRADOR' };
-      if (notaAnterior.valor !== notaNueva.valor || notaAnterior.estado !== notaNueva.estado) {
-        registrarAuditoria(
-          USERS.teacher.name,
-          'NOTA',
-          `${matricula.id}-${corte}`,
-          notaAnterior,
-          notaNueva,
-          ''
-        );
-      }
-    }
+    cambios.push({ corte, valor });
   }
+  cambios.forEach(({ corte, valor }) =>
+    actualizarNota(matricula, corte, { valor, estado: 'BORRADOR' }, USERS.teacher.name));
 
   showToast('✅ Borrador de notas guardado');
   navigate('tc-grades');
@@ -1635,35 +1626,32 @@ function publicarCorte(grupo, corte) {
     return;
   }
 
-  const grupoMatriculas = MATRICULAS.filter(m => m.grupo === grupo);
-  let actualizadas = 0;
+  const grupoMatriculas = MATRICULAS.filter(m => m.grupo === grupo && m.estado === 'ACTIVA'
+    && m.docente === USERS.teacher.name);
+  const cambios = [];
 
   for (const matricula of grupoMatriculas) {
     if (matricula.notas[corte].estado === 'CERRADA') continue;
     const input = document.getElementById(`nota-${matricula.id}-${corte}`);
-    const valor = input ? Number(input.value) : matricula.notas[corte].valor;
-    if (Number.isNaN(valor) || valor < 0 || valor > 5) {
+    const valor = input ? (input.value.trim() === '' ? null : Number(input.value)) : matricula.notas[corte].valor;
+    if (!Number.isFinite(valor) || valor < 0 || valor > 5) {
       showToast(`⚠️ Registra una nota válida para ${matricula.estudiante}`);
       return;
     }
-    const notaAnterior = { ...matricula.notas[corte] };
-    const notaNueva = { valor, estado: 'PUBLICADA' };
-    matricula.notas[corte] = notaNueva;
-    if (notaAnterior.valor !== notaNueva.valor || notaAnterior.estado !== notaNueva.estado) {
-      registrarAuditoria(
-        USERS.teacher.name,
-        'NOTA',
-        `${matricula.id}-${corte}`,
-        notaAnterior,
-        notaNueva,
-        ''
-      );
-    }
-    actualizadas += 1;
+    cambios.push({ matricula, valor });
   }
 
-  showToast(`✅ ${corte} publicado para ${actualizadas} estudiante(s)`);
+  cambios.forEach(({ matricula, valor }) =>
+    actualizarNota(matricula, corte, { valor, estado: 'PUBLICADA' }, USERS.teacher.name));
+  showToast(`✅ ${corte} publicado para ${cambios.length} estudiante(s)`);
   navigate('tc-grades');
+}
+
+function actualizarNota(matricula, corte, nota, usuario, justificacion = '') {
+  const anterior = matricula.notas[corte];
+  if (anterior.valor === nota.valor && anterior.estado === nota.estado) return;
+  matricula.notas[corte] = nota;
+  registrarAuditoria(usuario, 'NOTA', `${matricula.id}-${corte}`, anterior, nota, justificacion);
 }
 
 function solicitarHabilitacion(matriculaId) {
@@ -1780,6 +1768,10 @@ function solicitarInscripcionMateria() {
     showToast('⚠️ El grupo no tiene cupos disponibles');
     return;
   }
+  if (hayCruceInscripcion(USERS.student.name, grupo)) {
+    showToast('⚠️ El horario se cruza con una materia inscrita');
+    return;
+  }
   if (MATRICULAS.some(m => m.estudiante === USERS.student.name && m.asignatura === grupo.materia && m.estado !== 'CANCELADA')) {
     showToast('⚠️ Ya estás matriculada en esta materia');
     return;
@@ -1885,8 +1877,22 @@ function resolverSolicitud(solicitudId, decision) {
   aplicarResolucionSolicitud(solicitud, decision);
 }
 
+function hayCruceInscripcion(estudiante, grupo) {
+  return MATRICULAS.some(matricula => {
+    if (matricula.estudiante !== estudiante || matricula.estado !== 'ACTIVA') return false;
+    const inscrito = GRUPOS_DISPONIBLES.find(item => item.id === matricula.grupo);
+    return inscrito && inscrito.dia === grupo.dia
+      && aMinutos(grupo.horaInicio) < aMinutos(inscrito.horaFin)
+      && aMinutos(inscrito.horaInicio) < aMinutos(grupo.horaFin);
+  });
+}
+
 function aplicarResolucionSolicitud(solicitud, decision, fechaHoraProgramada) {
   if (solicitud.tipo === 'INSCRIPCION' && decision === 'APROBADA') {
+    if (PERIODO_ACTUAL.estado !== 'ABIERTO') {
+      showToast('⚠️ El periodo académico está cerrado');
+      return false;
+    }
     const grupo = GRUPOS_DISPONIBLES.find(g => g.id === solicitud.grupo);
     if (!grupo || !grupo.activo || !MATERIAS.includes(grupo.materia) || grupo.cupos <= 0) {
       showToast('⚠️ No hay cupos disponibles para aprobar la inscripción');
@@ -1895,6 +1901,10 @@ function aplicarResolucionSolicitud(solicitud, decision, fechaHoraProgramada) {
     if (MATRICULAS.some(m => m.estudiante === solicitud.estudiante
       && m.asignatura === solicitud.materia && m.estado !== 'CANCELADA')) {
       showToast('⚠️ El estudiante ya tiene una matrícula activa en esta materia');
+      return false;
+    }
+    if (hayCruceInscripcion(solicitud.estudiante, grupo)) {
+      showToast('⚠️ El horario se cruza con una materia inscrita');
       return false;
     }
     grupo.cupos -= 1;
@@ -2324,6 +2334,21 @@ function guardarConfiguracionPeriodo() {
 
 function cambiarEstadoPeriodo() {
   const estadoAnterior = PERIODO_ACTUAL.estado;
+  if (estadoAnterior === 'ABIERTO') {
+    const activas = MATRICULAS.filter(matricula => matricula.estado === 'ACTIVA');
+    const borradores = activas.flatMap(matricula => Object.keys(PERIODO_ACTUAL.pesos)
+      .filter(corte => !notaVisible(matricula.notas[corte]))
+      .map(corte => `${matricula.estudiante} · ${corte}`));
+    if (borradores.length) {
+      showToast(`⚠️ Publica las notas pendientes antes de cerrar: ${borradores.join(', ')}`);
+      return;
+    }
+    MATRICULAS.forEach(matricula => Object.entries(matricula.notas).forEach(([corte, nota]) => {
+      if (nota.estado === 'PUBLICADA') {
+        actualizarNota(matricula, corte, { ...nota, estado: 'CERRADA' }, USERS.admin.name, 'Cierre de periodo');
+      }
+    }));
+  }
   if (estadoAnterior === 'CERRADO') {
     const sumaPesos = Object.values(PERIODO_ACTUAL.pesos).reduce((total, peso) => total + peso, 0);
     const rango = PERIODO_ACTUAL.rangoHabilitacion;
