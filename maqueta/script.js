@@ -2596,6 +2596,15 @@ function closeModal() {
 }
 
 // Cerrar modal al clic fuera
+document.getElementById('login-form').addEventListener('submit', evento => {
+  evento.preventDefault();
+  doLogin();
+});
+
+document.querySelectorAll('#login-form .role-btn').forEach(boton => {
+  boton.addEventListener('click', () => selectRole(boton));
+});
+
 document.getElementById('modal').addEventListener('click', function(e) {
   if (e.target.id === 'modal') closeModal();
 });
