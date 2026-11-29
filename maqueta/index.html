@@ -11,7 +11,7 @@
 
   <!-- ═══════════════════════════ LOGIN ═══════════════════════════ -->
   <div id="screen-login" class="screen active">
-    <div class="login-wrapper">
+    <form class="login-wrapper" id="login-form">
 
       <!-- Tarjeta blanca -->
       <div class="login-card">
@@ -29,22 +29,22 @@
         <h1 class="login-title">TRAYECTA</h1>
 
         <!-- Campo usuario -->
-        <input class="login-pill-input" type="text" id="login-email" placeholder="correo electrónico">
+        <input class="login-pill-input" type="email" id="login-email" placeholder="correo electrónico" aria-label="Correo electrónico">
 
         <!-- Campo contraseña -->
-        <input class="login-pill-input" type="password" id="login-pass" placeholder="contraseña">
+        <input class="login-pill-input" type="password" id="login-pass" placeholder="contraseña (solo demostración)" aria-label="Contraseña de demostración">
 
         <!-- Selector de rol -->
         <div class="roles-grid">
-          <button class="role-btn selected" data-role="student" onclick="selectRole(this)">
+          <button type="button" class="role-btn selected" data-role="student">
             <span class="icon">👩‍🎓</span>
             <span class="label">Estudiante</span>
           </button>
-          <button class="role-btn" data-role="teacher" onclick="selectRole(this)">
+          <button type="button" class="role-btn" data-role="teacher">
             <span class="icon">👨‍🏫</span>
             <span class="label">Docente</span>
           </button>
-          <button class="role-btn" data-role="admin" onclick="selectRole(this)">
+          <button type="button" class="role-btn" data-role="admin">
             <span class="icon">🛡️</span>
             <span class="label">Administrativo</span>
           </button>
@@ -55,12 +55,12 @@
       </div>
 
       <!-- Botón Ingresar — fuera de la tarjeta -->
-      <button class="btn-ingresar" onclick="doLogin()">
+      <button type="submit" class="btn-ingresar">
         Ingresar
         <span class="btn-arrow">▼</span>
       </button>
 
-    </div>
+    </form>
   </div>
 
   <!-- ═══════════════════════════ APP LAYOUT ═══════════════════════════ -->
@@ -100,7 +100,7 @@
     </nav>
 
     <!-- MAIN CONTENT -->
-    <div class="main-content">
+    <main class="main-content">
       <div class="topbar">
         <div class="topbar-left">
           <!-- BOTÓN ATRÁS VISIBLE EN TOPBAR -->
@@ -110,7 +110,7 @@
           <h1 id="topbar-title">Dashboard</h1>
         </div>
         <div class="topbar-right">
-          <button class="notif-btn" title="Notificaciones">🔔<span class="notif-dot"></span></button>
+          <button class="notif-btn" title="Notificaciones" aria-label="Notificaciones">🔔<span class="notif-dot"></span></button>
           <span class="date-chip" id="today-date"></span>
         </div>
       </div>
@@ -118,16 +118,16 @@
       <div class="page-body" id="page-body">
         <!-- Vistas cargadas dinámicamente por script.js -->
       </div>
-    </div>
+    </main>
   </div>
 
   <!-- ═══════════════════════════ MODAL ═══════════════════════════ -->
   <div class="modal-overlay" id="modal">
-    <div class="modal" id="modal-content"></div>
+    <div class="modal" id="modal-content" role="dialog" aria-modal="true"></div>
   </div>
 
   <!-- TOAST NOTIFICATION -->
-  <div class="toast" id="toast">
+  <div class="toast" id="toast" role="status" aria-live="polite">
     <span id="toast-msg"></span>
   </div>
 
